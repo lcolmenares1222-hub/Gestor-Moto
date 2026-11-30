@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apache RTR 200 4V · Gestión de motocicleta</title>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#0c0e12">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Apache RTR">
+<link rel="icon" href="./icon-192.png"><link rel="apple-touch-icon" href="./icon-192.png">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.3/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
+<style>
+:root{--ac:#ff8a00;--bs-primary:#ff8a00;--bs-primary-rgb:255,138,0}
+[data-bs-theme=dark]{--bs-body-bg:#0c0e12;--bs-body-bg-rgb:12,14,18;--bs-tertiary-bg:#151921;--bs-secondary-bg:#252b36}
+[data-bs-theme=light]{--bs-body-bg:#eef0f4;--bs-tertiary-bg:#fff}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.card{background:var(--bs-tertiary-bg);border-radius:12px}
+.btn-primary{--bs-btn-bg:var(--ac);--bs-btn-border-color:var(--ac);--bs-btn-hover-bg:#e07800;--bs-btn-hover-border-color:#e07800;--bs-btn-color:#111;--bs-btn-hover-color:#111}
+#side{width:228px;height:100vh;position:sticky;top:0;flex:none;background:var(--bs-tertiary-bg);overflow-y:auto;border-right:1px solid var(--bs-border-color)}
+#side a{display:block;padding:.55rem 1rem;color:var(--bs-body-color);text-decoration:none;border-left:3px solid transparent;font-size:.92rem}
+#side a i{width:1.5rem}
+#side a.active,#side a:hover{background:var(--bs-secondary-bg);border-left-color:var(--ac)}
+@media(max-width:991px){#side{position:fixed;z-index:1040;transform:translateX(-100%);transition:transform .2s}#side.open{transform:none}}
+.g{width:92px;height:92px;flex:none;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--bs-secondary-bg) 0);display:grid;place-items:center;position:relative}
+.g::before{content:'';position:absolute;inset:10px;border-radius:50%;background:var(--bs-tertiary-bg)}
+.g span{position:relative;font-weight:700}
+.chart{height:230px}
+</style>
+</head>
+<body>
+<div class="d-flex">
+<nav id="side"><div class="p-3 fw-bold"><i class="fa fa-motorcycle me-2" style="color:var(--ac)"></i>Apache RTR 200</div><div id="nav"></div></nav>
+<main class="flex-grow-1 p-3" style="min-width:0">
+<div class="d-flex align-items-center gap-2 mb-3">
+<button class="btn btn-outline-secondary d-lg-none" onclick="side.classList.toggle('open')"><i class="fa fa-bars"></i></button>
+<h5 class="m-0 flex-grow-1" id="ttl"></h5>
+<button id="binst" class="btn btn-sm btn-outline-warning d-none" onclick="instApp()"><i class="fa fa-download me-1"></i>Instalar</button>
+<span id="sst" class="badge text-bg-secondary py-2" role="button" onclick="go('bk')">Guardado local</span>
+<button class="btn btn-outline-secondary" onclick="tg()" title="Cambiar tema"><i class="fa fa-circle-half-stroke"></i></button>
+</div>
+<div id="view"></div>
+</main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.3.3/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const K='tvs_apache_rtr200';
+const D={moto:{marca:'TVS',modelo:'Apache RTR 200 4V',anio:2024,cc:200,placa:'',km:0,cap:12,res:2,rend:40,comb:'Gasolina corriente',soat:'',tecno:''},cfg:{N:8,man:null,obj:75,pGal:'',bk:0},rec:[],fuel:[],tires:[],brakes:[],chain:[],oil:[],gas:[],inc:[],theme:'dark'};
+let S=Object.assign({},D,JSON.parse(localStorage.getItem(K)||'{}'));
+S.moto=Object.assign({},D.moto,S.moto);S.cfg=Object.assign({},D.cfg,S.cfg);
+const sv=()=>{localStorage.setItem(K,JSON.stringify(S));dirty()};
+const $=i=>document.getElementById(i),Q=[],CH={},side=$('side');let cur='dash',RL=[];
+const nf=n=>Math.round(n||0).toLocaleString('es-CO'),n1=n=>(+n||0).toLocaleString('es-CO',{maximumFractionDigits:1}),mo=n=>'$'+nf(n);
+const td=()=>new Date().toISOString().slice(0,10),ago=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10),fd=d=>new Date(Date.now()+d*864e5).toLocaleDateString('es-CO');
+const last=a=>a.slice().sort((x,y)=>x.km-y.km).pop();
+const col=p=>p>40?'#22c55e':p>20?'#f59e0b':'#ef4444';
+const gauge=(p,c)=>`<div class="g" style="--p:${Math.round(Math.max(0,p))};--c:${c||col(p)}"><span>${Math.round(p)}%</span></div>`;
+const bar=(p,c)=>`<div class="progress my-2" style="height:10px"><div class="progress-bar" style="width:${Math.max(0,Math.min(100,p))}%;background:${c||col(p)}"></div></div>`;
+const kp=(i,l,v,s)=>`<div class="col-6 col-md-4 col-xl-3"><div class="card p-3 h-100"><div class="text-secondary small"><i class="fa ${i} me-1"></i>${l}</div><div class="fs-5 fw-bold">${v}</div><div class="small text-secondary">${s||''}</div></div></div>`;
+const kg=(l,p,s)=>`<div class="col-6 col-md-4 col-xl-3"><div class="card p-3 h-100 align-items-center text-center"><div class="small text-secondary mb-1">${l}</div>${p==null?'<div class="fs-5">—</div>':gauge(p)}<div class="small text-secondary mt-1">${s||''}</div></div></div>`;
+const mk=(id,c)=>{const e=$(id);if(!e)return;CH[id]&&CH[id].destroy();c.options=Object.assign({responsive:true,maintainAspectRatio:false},c.options);CH[id]=new Chart(e,c)};
+const wk=d=>{const x=new Date(d),k=(x.getUTCDay()+6)%7;x.setUTCDate(x.getUTCDate()-k);return x.toISOString().slice(0,10)};
+
+/* ---------- Modelos de formularios ---------- */
+const CATS=['Gasolina','Aceite','Filtros','Llantas','Pastillas','Cadena','Corona','Piñón','Lavado','Parqueadero','SOAT','Tecnomecánica','Impuesto','Repuestos','Otros'];
+const X=(l,n)=>[l,r=>r[n]==null||isNaN(r[n])&&typeof r[n]=='number'?'':r[n]],Mo=(l,n)=>[l,r=>mo(r[n])];
+const M={
+rec:{t:'Recorridos',f:[['fecha','Fecha','date'],['ki','Km inicial','number'],['kf','Km final','number'],['obs','Observaciones','text']],c:[X('Fecha','fecha'),X('Inicial','ki'),X('Final','kf'),X('Km','km'),X('Obs.','obs')]},
+fuel:{t:'Tanqueadas',f:[['fecha','Fecha','date'],['km','Kilometraje actual','number'],['litros','Litros cargados','number'],['pGal','Precio por galón','number'],['total','Valor total (opcional)','number'],['lleno','¿Tanque lleno?',['Sí','No']]],c:[X('Fecha','fecha'),X('Km','km'),['Litros',r=>n1(r.litros)],Mo('$/gal','pGal'),['$/litro',r=>mo(r.pGal/3.785)],Mo('Total','total'),['km/L',r=>r.kl?n1(r.kl):'—']]},
+tires:{t:'Llantas',f:[['fecha','Fecha instalación','date'],['km','Km instalación','number'],['eje','Eje',['Delantera','Trasera']],['marca','Marca','text'],['modelo','Modelo','text','Pilot Street 2'],['valor','Valor','number'],['vida','Vida útil (km)','number',22000]],c:[X('Fecha','fecha'),X('Km','km'),X('Eje','eje'),X('Marca','marca'),X('Modelo','modelo'),Mo('Valor','valor'),X('Vida km','vida')]},
+brakes:{t:'Pastillas de freno',f:[['fecha','Fecha instalación','date'],['km','Km instalación','number'],['marca','Marca','text'],['eje','Eje',['Delantero','Trasero']],['valor','Valor','number'],['vida','Vida útil (km)','number',12000]],c:[X('Fecha','fecha'),X('Km','km'),X('Marca','marca'),X('Eje','eje'),Mo('Valor','valor'),X('Vida km','vida')]},
+chain:{t:'Kit de arrastre',f:[['fecha','Fecha instalación','date'],['km','Km instalación','number'],['marca','Marca (DID, Rolon, RK…)','text'],['valor','Valor','number'],['vida','Vida útil (km)','number',20000]],c:[X('Fecha','fecha'),X('Km','km'),X('Marca','marca'),Mo('Valor','valor'),X('Vida km','vida')]},
+oil:{t:'Aceite',f:[['fecha','Fecha','date'],['km','Kilometraje','number'],['tipo','Tipo de aceite','text','Motul 7100'],['cant','Cantidad (L)','number',1.2],['va','Valor aceite','number'],['vf','Valor filtro','number',0],['vm','Mano de obra','number',0],['int','Cambio cada (km)','number',3000]],c:[X('Fecha','fecha'),X('Km','km'),X('Aceite','tipo'),X('L','cant'),['Total',r=>mo(r.va+r.vf+r.vm)],X('Cada km','int')]},
+gas:{t:'Gastos',f:[['fecha','Fecha','date'],['cat','Categoría',CATS],['desc','Descripción','text'],['valor','Valor','number']],c:[X('Fecha','fecha'),X('Categoría','cat'),X('Descripción','desc'),Mo('Valor','valor')]},
+inc:{t:'Ingresos',f:[['fecha','Fecha','date'],['concepto','Concepto',['Domicilios','Mensajería','Bonificaciones','Comisiones','Otros']],['valor','Valor','number']],c:[X('Fecha','fecha'),X('Concepto','concepto'),Mo('Valor','valor')]}
+};
+const form=k=>`<div class="card p-3 mt-3"><h6>Nuevo registro</h6><div class="row g-2">${M[k].f.map(([n,l,t,d])=>`<div class="col-6 col-md-4 col-lg-3"><label class="form-label small mb-0">${l}</label>${Array.isArray(t)?`<select class="form-select form-select-sm" id="${k}_${n}">${t.map(o=>`<option>${o}</option>`).join('')}</select>`:`<input class="form-control form-control-sm" id="${k}_${n}" type="${t}" step="any" value="${n=='fecha'?td():d??''}">`}</div>`).join('')}</div><button class="btn btn-primary btn-sm mt-3" onclick="add('${k}')"><i class="fa fa-plus me-1"></i>Guardar registro</button></div>`;
+const table=(k,rows)=>`<div class="card p-2 mt-3"><div class="table-responsive" style="max-height:340px"><table class="table table-sm align-middle mb-0"><thead><tr>${M[k].c.map(x=>`<th>${x[0]}</th>`).join('')}<th></th></tr></thead><tbody>${(rows||S[k]).slice().sort((a,b)=>b.fecha<a.fecha?-1:1).map(r=>`<tr>${M[k].c.map(x=>`<td>${x[1](r)}</td>`).join('')}<td><button class="btn btn-sm text-danger" onclick="del('${k}',${r.id})"><i class="fa fa-trash"></i></button></td></tr>`).join('')||'<tr><td class="text-secondary">Aún no hay registros.</td></tr>'}</tbody></table></div></div>`;
+function add(k){const r={id:Date.now()};for(const [n,l,t] of M[k].f){let v=$(k+'_'+n).value;if(t=='number'){v=parseFloat(v);if(isNaN(v)&&!l.includes('opcional'))return alert('Completa el campo: '+l)}else if(t=='date'&&!v)return alert('Falta la fecha');r[n]=v}
+if(k=='rec'){r.km=r.kf-r.ki;if(r.km<=0)return alert('El km final debe ser mayor al inicial');S.moto.km=Math.max(S.moto.km,r.kf)}
+if(k=='fuel')r.total=isNaN(r.total)?r.litros*r.pGal/3.785:r.total;
+if(k!='rec'&&r.km>S.moto.km)S.moto.km=r.km;
+S[k].push(r);sv();go(cur)}
+function del(k,id){if(confirm('¿Eliminar este registro?')){if(k=='rec')S.fuel=S.fuel.filter(x=>x.recId!=id);S[k]=S[k].filter(x=>x.id!=id);sv();go(cur)}}
+
+/* ---------- Cálculos ---------- */
+function ad(){let w=S.rec.filter(r=>r.fecha>=ago(28));if(!w.length)w=S.rec.filter(r=>r.fecha>=ago(90));if(!w.length)return 0;const f=w.map(r=>r.fecha).sort()[0],d=Math.max(1,(Date.now()-new Date(f))/864e5+1);return w.reduce((s,r)=>s+r.km,0)/d}
+function fx(){const a=S.fuel.slice().sort((x,y)=>x.km-y.km||x.id-y.id);let pk=null,pl=0;a.forEach(r=>{r.kl=null;pl+=r.litros;if(r.lleno=='Sí'){if(pk!=null&&pl>0){r.kd=r.km-pk;r.kq=pl;r.kl=r.kd/pl}pk=r.km;pl=0}});return a}
+function klW(a,b=-1){const v=fx().filter(r=>r.kl&&r.fecha>=ago(a)&&r.fecha<ago(b)),L=v.reduce((s,r)=>s+r.kq,0);return L?v.reduce((s,r)=>s+r.kd,0)/L:null}
+const avgKL=()=>klW(99999)||S.moto.rend;
+function fs(){const m=S.moto,c=m.cap,r=avgKL();let b=null;const f=last(fx().filter(x=>x.lleno=='Sí'));
+if(f)b={L:c,km:f.km,t:f.id};if(S.cfg.man&&(!b||S.cfg.man.t>b.t))b=S.cfg.man;
+const L=b?Math.max(0,Math.min(c,b.L-(m.km-b.km)/r+S.fuel.filter(x=>x.id>b.t).reduce((s,x)=>s+x.litros,0))):c,pct=L/c*100,kmRes=Math.max(0,L-m.res)*r,d=ad();
+return{L,pct,r,aut:L*r,kmRes,rayas:L/c*S.cfg.N,days:d?kmRes/d:null,lbl:L<=m.res/2?'Crítico':L<=m.res?'Reserva':pct>=88?'Tanque lleno':pct>=63?'75%':pct>=38?'50%':'25%'}}
+function wr(r){if(!r)return null;const u=Math.max(0,S.moto.km-r.km),k=Math.max(0,r.vida-u),d=ad();return{r,u,k,p:k/r.vida*100,cpk:r.valor/r.vida,date:d?fd(k/d):'—'}}
+const tir=()=>['Delantera','Trasera'].map(e=>wr(last(S.tires.filter(x=>(x.eje||'Delantera')==e)))).filter(Boolean);
+const brk=()=>['Delantero','Trasero'].map(e=>wr(last(S.brakes.filter(x=>x.eje==e)))).filter(Boolean);
+function oilS(){const r=last(S.oil);if(!r)return null;const u=Math.max(0,S.moto.km-r.km),k=Math.max(0,r.int-u),d=ad();return{r,k,p:k/r.int*100,days:d?k/d:null}}
+function health(){const v=[],o=oilS();if(o)v.push(o.p);const tt=tir();if(tt.length)v.push(Math.min(...tt.map(x=>x.p)));const w=wr(last(S.chain));if(w)v.push(w.p);const b=brk();if(b.length)v.push(Math.min(...b.map(x=>x.p)));v.push(Math.min(100,avgKL()/S.moto.rend*100));return Math.round(v.reduce((a,b)=>a+b,0)/v.length)}
+const hl=h=>h>=90?['🟢','Excelente','#22c55e']:h>=70?['🟡','Bueno','#eab308']:h>=50?['🟠','Atención','#f97316']:['🔴','Crítico','#ef4444'];
+function ex(){const a=[];S.fuel.forEach(r=>a.push({f:r.fecha,c:'Gasolina',v:r.total}));S.oil.forEach(r=>a.push({f:r.fecha,c:'Aceite',v:r.va+r.vf+r.vm}));[['tires','Llantas'],['brakes','Pastillas'],['chain','Cadena']].forEach(([k,c])=>S[k].forEach(r=>a.push({f:r.fecha,c,v:r.valor})));S.gas.forEach(r=>a.push({f:r.fecha,c:r.cat,v:r.valor}));return a}
+const grp=c=>c=='Gasolina'?'Combustible':['Aceite','Filtros','Llantas','Pastillas','Cadena','Corona','Piñón','Lavado'].includes(c)?'Mantenimiento':c=='Repuestos'?'Repuestos':['SOAT','Tecnomecánica','Impuesto'].includes(c)?'Seguros e impuestos':'Otros';
+function P(p){const f=x=>inP(x.fecha,p),e=ex().filter(x=>inP(x.f,p)),g={};e.forEach(x=>g[grp(x.c)]=(g[grp(x.c)]||0)+x.v);const km=S.rec.filter(f).reduce((s,r)=>s+r.km,0),L=S.fuel.filter(f).reduce((s,r)=>s+r.litros,0),G=e.reduce((s,x)=>s+x.v,0),I=S.inc.filter(f).reduce((s,r)=>s+r.valor,0);return{km,L,G,I,U:I-G,g,cpk:km?G/km:0,kl:L&&km?km/L:0}}
+function al(){const a=[],f=fs(),m=S.moto,o=oilS();
+if(f.pct<20)a.push(['danger',`Combustible por debajo del 20% (${n1(f.L)} L).`]);
+if(f.rayas<2)a.push(['danger','Quedan menos de dos rayas de combustible.']);
+if(f.aut<50)a.push(['danger','Autonomía menor a 50 km.']);
+if(f.L<=m.res)a.push(['danger','Llegaste a la reserva: tanquea pronto.']);
+if(f.days!=null&&f.days<=2&&f.L>m.res)a.push(['warning',`Tanqueada estimada en ${Math.ceil(f.days)} día(s).`]);
+if(o){const lv=[100,300,500].find(x=>o.k<=x);if(lv)a.push([lv<=300?'danger':'warning',`Cambio de aceite en ${nf(o.k)} km (umbral ${lv} km).`])}
+tir().forEach(t=>{if(t.p<15)a.push(['danger',`Llanta ${(t.r.eje||'Delantera').toLowerCase()} con ${Math.round(t.p)}% de vida.`])});
+brk().forEach(b=>{if(b.p<20)a.push(['danger',`Pastillas ${b.r.eje.toLowerCase()}s con ${Math.round(b.p)}% de vida.`])});
+const c=wr(last(S.chain));if(c&&c.p<15)a.push(['danger',`Kit de arrastre con ${Math.round(c.p)}% de vida.`]);
+[['soat','SOAT'],['tecno','Tecnomecánica']].forEach(([k,n])=>{if(m[k]){const d=Math.ceil((new Date(m[k])-Date.now())/864e5);if(d<0)a.push(['danger',`${n} vencido hace ${-d} días.`]);else if(d<=30)a.push(['warning',`${n} vence en ${d} días.`])}});
+const has=['rec','fuel','tires','brakes','chain','oil','gas','inc'].some(k=>S[k].length);
+if(has){const dd=S.cfg.bk?Math.floor((Date.now()-S.cfg.bk)/864e5):null;if(dd==null)a.push(['warning','Aún no has guardado una copia de seguridad. Ve a "Copia de seguridad".']);else if(dd>=7)a.push(['warning',`Hace ${dd} días no guardas una copia de seguridad.`])}
+return a}
+function pred(){const f=fs(),o=oilS(),d=ad(),m=S.moto,pl=(last(S.fuel)?.pGal||+S.cfg.pGal||0)/3.785,a=[];
+const row=(n,k,c)=>a.push([n,d&&k!=null?fd(k/d):'—',k!=null?nf(m.km+k):'—',c?mo(c):'—']);
+row('Próxima tanqueada',f.kmRes,(m.cap-m.res)*pl);row('Cambio de aceite',o?o.k:null,o?o.r.va+o.r.vf+o.r.vm:0);
+const t=tir().sort((x,y)=>x.k-y.k)[0];row('Cambio de llantas',t?t.k:null,t?.r.valor);
+const b=brk().sort((x,y)=>x.k-y.k)[0];row('Cambio de pastillas',b?b.k:null,b?.r.valor);
+const c=wr(last(S.chain));row('Cambio de kit de arrastre',c?c.k:null,c?.r.valor);return a}
+
+/* ---------- Gráficas ---------- */
+function rd(t){const by={};S.rec.forEach(r=>{const k=t=='s'?wk(r.fecha):t=='m'?r.fecha.slice(0,7):r.fecha;by[k]=(by[k]||0)+r.km});let ks=[];if(t=='d')for(let i=29;i>=0;i--)ks.push(ago(i));else ks=Object.keys(by).sort().slice(-12);const v=ks.map(k=>by[k]||0);return{ks,v,ma:v.map((_,i)=>{const s=v.slice(Math.max(0,i-6),i+1);return s.reduce((a,b)=>a+b,0)/s.length})}}
+function recChart(t,id){const x=rd(t);mk(id,{type:'bar',data:{labels:x.ks,datasets:[{label:'Km',data:x.v,backgroundColor:'#ff8a00'},{type:'line',label:'Promedio móvil (7)',data:x.ma,borderColor:'#38bdf8',tension:.3,pointRadius:0}]}})}
+function md(){const s=new Set();ex().forEach(x=>s.add(x.f.slice(0,7)));S.inc.forEach(x=>s.add(x.fecha.slice(0,7)));const k=[...s].sort().slice(-12);return{k,i:k.map(m=>P(m).I),g:k.map(m=>P(m).G)}}
+function monthChart(id){const x=md();mk(id,{type:'bar',data:{labels:x.k,datasets:[{label:'Ingresos',data:x.i,backgroundColor:'#22c55e'},{label:'Gastos',data:x.g,backgroundColor:'#ef4444'}]}})}
+
+/* ---------- Vistas ---------- */
+const tank=f=>{const bad=f.rayas<2||f.L<=S.moto.res,k=Math.round(f.rayas);let h='<div class="d-flex gap-1 my-2">';for(let i=0;i<S.cfg.N;i++)h+=`<div style="flex:1;height:34px;border-radius:4px;background:${i<k?(bad?'#ef4444':'#22c55e'):'var(--bs-secondary-bg)'}"></div>`;return h+'</div>'+bar(f.pct,bad?'#ef4444':'#38bdf8')};
+const tankCard=f=>{const bad=f.L<=S.moto.res;return `<div class="card p-3"><div class="d-flex justify-content-between"><h6>Tanque</h6><span class="badge text-bg-${bad?'danger':f.lbl=='25%'?'warning':'success'}">${f.lbl}</span></div><div class="d-flex gap-3 align-items-center">${gauge(f.pct,bad?'#ef4444':'#38bdf8')}<div class="flex-grow-1">${tank(f)}<div class="small">${n1(f.L)} L de ${S.moto.cap} L · ${n1(f.rayas)} de ${S.cfg.N} rayas · autonomía ${nf(f.aut)} km</div></div></div></div>`};
+const sec=(k,top)=>`${top||''}${form(k)}${table(k,k=='fuel'?fx():null)}`;
+function wc(w,t,id){if(!w)return `<div class="col-lg-6"><div class="card p-3 h-100"><h6>${t}</h6><p class="text-secondary mb-0">Registra la instalación para ver el desgaste.</p></div></div>`;
+Q.push(()=>mk(id,{type:'doughnut',data:{labels:['Usado (km)','Restante (km)'],datasets:[{data:[w.u,w.k],backgroundColor:['#64748b',col(w.p)],borderWidth:0}]},options:{plugins:{legend:{position:'right'}}}}));
+return `<div class="col-lg-6"><div class="card p-3 h-100"><h6>${t} · ${w.r.marca} ${w.r.modelo||''}</h6><div class="d-flex gap-3 align-items-center">${gauge(w.p)}<div class="small flex-grow-1">Usado ${nf(w.u)} km · restan ${nf(w.k)} km<br>Desgaste ${Math.round(100-w.p)}% · ${mo(w.cpk)}/km<br>Cambio aprox.: ${w.date}</div></div>${bar(w.p)}<div style="height:170px"><canvas id="${id}"></canvas></div></div></div>`}
+const R={
+dash(){const f=fs(),o=oilS(),t=tir().sort((x,y)=>x.p-y.p)[0],c=wr(last(S.chain)),b=brk(),bp=b.length?Math.min(...b.map(x=>x.p)):null,mm=P(td().slice(0,7)),all=P(''),h=health(),a=al(),m=S.moto,pr=pred()[0];
+Q.push(()=>{recChart('d','cd');monthChart('cm')});
+return `${a.slice(0,4).map(x=>`<div class="alert alert-${x[0]} py-2 mb-2"><i class="fa fa-triangle-exclamation me-2"></i>${x[1]}</div>`).join('')}
+<div class="row g-3 mb-3"><div class="col-lg-6">${tankCard(f)}</div><div class="col-lg-6"><div class="card p-3 h-100"><h6>Salud de la moto</h6><div class="d-flex gap-3 align-items-center">${gauge(h,hl(h)[2])}<div><div class="fs-4 fw-bold">${hl(h)[0]} ${hl(h)[1]}</div><div class="small text-secondary">Índice de 0 a 100 según aceite, llantas, pastillas, kit de arrastre y consumo.</div></div></div></div></div></div>
+<div class="row g-3 mb-3">${kp('fa-gauge','Kilometraje actual',n1(m.km)+' km',m.placa)}${kp('fa-gas-pump','Combustible disponible',n1(f.L)+' L',f.lbl)}${kp('fa-leaf','Consumo promedio',n1(avgKL())+' km/L')}${kp('fa-road','Autonomía restante',nf(f.aut)+' km')}${kp('fa-calendar-day','Próxima tanqueada',pr[1],'a los '+pr[2]+' km')}${(()=>{const w=wsum(7);return kp('fa-gas-pump','Combustible (7 días)',mo(w.$),n1(w.L)+' L · '+w.n+' tanqueo(s)')})()}${kp('fa-oil-can','Próximo aceite',o?nf(o.k)+' km':'—',o&&o.days!=null?fd(o.days):'')}${kg('Llantas',t?t.p:null,t?nf(t.k)+' km':'')}${kg('Pastillas',bp,'')}${kg('Kit de arrastre',c?c.p:null,c?nf(c.k)+' km':'')}${kp('fa-arrow-down','Gastos del mes',mo(mm.G))}${kp('fa-arrow-up','Ingresos del mes',mo(mm.I))}${kp('fa-scale-balanced','Utilidad del mes',`<span class="text-${mm.U<0?'danger':'success'}">${mo(mm.U)}</span>`)}${kp('fa-coins','Costo por km',mo(mm.cpk||all.cpk),mm.cpk?'este mes':'histórico')}</div>
+<div class="row g-3"><div class="col-lg-6"><div class="card p-3"><h6>Km últimos 30 días</h6><div class="chart"><canvas id="cd"></canvas></div></div></div><div class="col-lg-6"><div class="card p-3"><h6>Ingresos vs gastos</h6><div class="chart"><canvas id="cm"></canvas></div></div></div></div>`},
+moto(){const m=S.moto,F=[['marca','Marca','text'],['modelo','Modelo','text'],['anio','Año','number'],['cc','Cilindraje (cc)','number'],['placa','Placa','text'],['km','Kilometraje actual','number'],['cap','Capacidad del tanque (L)','number'],['res','Litros de reserva','number'],['rend','Rendimiento esperado (km/L)','number'],['comb','Tipo de combustible','text'],['soat','Vencimiento SOAT','date'],['tecno','Vencimiento tecnomecánica','date'],['N','Rayas del indicador','number']];
+return `<div class="card p-3"><div class="row g-2">${F.map(([n,l,t])=>`<div class="col-6 col-md-4 col-lg-3"><label class="form-label small mb-0">${l}</label><input class="form-control form-control-sm" id="m_${n}" type="${t}" step="any" value="${n=='N'?S.cfg.N:m[n]}"></div>`).join('')}</div><div class="mt-3"><button class="btn btn-primary btn-sm" onclick="saveMoto()"><i class="fa fa-floppy-disk me-1"></i>Guardar datos</button> <button class="btn btn-outline-danger btn-sm" onclick="if(confirm('¿Borrar TODOS los datos?')){localStorage.removeItem(K);location.reload()}">Borrar todo</button></div></div>`},
+rec(){fx();const f=fs(),k=fx().filter(r=>r.kl),lk=last(k),s=x=>S.rec.filter(r=>r.fecha>=x).reduce((a,r)=>a+r.km,0);
+Q.push(()=>{calcT();wch();recChart('d','cr');mk('ck',{type:'line',data:{labels:k.map(r=>r.fecha),datasets:[{label:'km/L',data:k.map(r=>r.kl),borderColor:'#ff8a00',tension:.3}]}})});
+const rows=S.rec.map(r=>({...r,fu:S.fuel.find(x=>x.recId==r.id)})).concat(S.fuel.filter(x=>!S.rec.some(r=>r.id==x.recId)).map(x=>({id:x.id,fecha:x.fecha,kf:x.km,fu:x,leg:1}))).sort((a,b)=>b.fecha<a.fecha?-1:b.fecha>a.fecha?1:b.id-a.id);
+const inp=(i,l,t,v,c,x)=>`<div class="${c||'col-6 col-md-3'}"><label class="form-label small mb-0">${l}</label><input id="${i}" type="${t}" step="any" class="form-control form-control-sm" value="${v??''}" ${x||''}></div>`;
+return `<div class="card p-3"><h6>Registrar recorrido o tanqueada</h6><div class="small text-secondary mb-2">Último kilometraje: <b>${n1(S.moto.km)} km</b>. Solo escribe el km actual: el recorrido se calcula solo.</div><div class="row g-2">${inp('r_fecha','Fecha','date',td())}${inp('r_kf','Km actual','number','')}${inp('r_obs','Observaciones','text','','col-12 col-md-6')}
+<div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="r_tk" onchange="$('r_fz').classList.toggle('d-none',!this.checked);lv()"><label class="form-check-label" for="r_tk"><i class="fa fa-gas-pump me-1"></i>Tanqueé</label></div></div>
+<div id="r_fz" class="col-12 d-none"><div class="row g-2">${inp('r_pg','Precio por galón','number',S.cfg.pGal||'','','oninput="lv()"')}${inp('r_va','Valor pagado','number','','','oninput="lv()"')}${inp('r_ga','Galones (opcional)','number','','','oninput="lv()"')}<div class="col-6 col-md-3"><label class="form-label small mb-0">¿Tanque lleno?</label><select id="r_ll" class="form-select form-select-sm"><option>Sí</option><option>No</option></select></div><div class="col-12 small" id="r_cv"></div></div></div></div>
+<button class="btn btn-primary btn-sm mt-3" onclick="addRec()"><i class="fa fa-plus me-1"></i>Guardar</button><div class="small text-secondary mt-2">Los galones se calculan con el valor pagado ÷ precio del galón. Solo llena "Galones" si el surtidor te los muestra.</div></div>
+<div class="mt-3">${tankCard(f)}</div>
+<div class="row g-3 my-1">${kp('fa-sun','Hoy',nf(S.rec.filter(r=>r.fecha==td()).reduce((a,r)=>a+r.km,0))+' km','promedio diario '+n1(ad())+' km')}${kp('fa-calendar-week','Semanal (7 días)',nf(s(ago(6)))+' km')}${kp('fa-calendar','Mensual',nf(s(td().slice(0,7)+'-01'))+' km')}${kp('fa-calendar-days','Anual',nf(s(td().slice(0,4)+'-01-01'))+' km','acumulados '+nf(S.rec.reduce((a,r)=>a+r.km,0))+' km')}
+${(()=>{const w=wsum(7);return kp('fa-gas-pump','Combustible (7 días)',mo(w.$),n1(w.L)+' L · '+w.n+' tanqueo(s)')+kp('fa-repeat','Frecuencia de tanqueo',frq(),'promedio entre tanqueadas')})()}${kp('fa-droplet','Litros restantes',n1(f.L)+' L')}${kp('fa-road','Autonomía restante',nf(f.aut)+' km','hasta la reserva: '+nf(f.kmRes)+' km')}${kp('fa-calendar-day','Próxima tanqueada',f.days!=null?fd(f.days):'—','por historial de recorridos')}${kp('fa-gauge-simple','Consumo diario',n1(ad()/f.r)+' L/día')}${kp('fa-leaf','Consumo promedio',n1(avgKL())+' km/L','autonomía teórica '+nf(S.moto.cap*avgKL())+' km')}${kp('fa-bolt','Rendimiento real (última)',lk?n1(lk.kl)+' km/L':'—')}</div>
+<div class="row g-3"><div class="col-lg-6"><div class="card p-3 h-100"><h6>Nivel actual del indicador</h6><p class="small text-secondary">Si el estimado no coincide, fija las rayas que ves en el tablero.</p><div class="input-group input-group-sm"><select id="ra" class="form-select">${Array.from({length:S.cfg.N+1},(_,i)=>`<option value="${i}">${i} de ${S.cfg.N} rayas</option>`).join('')}</select><button class="btn btn-primary" onclick="setMan()">Fijar nivel</button></div></div></div>
+<div class="col-lg-6"><div class="card p-3 h-100"><h6>Tanqueada recomendada</h6><div class="row g-2"><div class="col-6"><label class="small">Precio del galón</label><input id="cp" type="number" class="form-control form-control-sm" value="${S.cfg.pGal}" oninput="calcT()"></div><div class="col-6"><label class="small">Nivel deseado</label><select id="co" class="form-select form-select-sm" onchange="calcT()">${[50,75,100].map(o=>`<option ${o==S.cfg.obj?'selected':''} value="${o}">${o}%</option>`).join('')}</select></div></div><div id="cr2" class="small mt-2"></div></div></div></div>
+<div class="row g-3 mt-1"><div class="col-lg-6"><div class="card p-3"><div class="d-flex justify-content-between"><h6>Kilómetros recorridos</h6><div class="btn-group btn-group-sm">${[['d','Diaria'],['s','Semanal'],['m','Mensual']].map(([t,l])=>`<button class="btn btn-outline-secondary" onclick="recChart('${t}','cr')">${l}</button>`).join('')}</div></div><div class="chart"><canvas id="cr"></canvas></div></div></div><div class="col-lg-6"><div class="card p-3"><h6>Consumo por tanqueada (km/L)</h6><div class="chart"><canvas id="ck"></canvas></div></div></div></div>
+<div class="card p-3 mt-3"><h6>Combustible por semana (litros y gasto)</h6><div class="chart"><canvas id="cw"></canvas></div></div>
+<div class="card p-2 mt-3"><div class="table-responsive" style="max-height:380px"><table class="table table-sm align-middle mb-0"><thead><tr><th>Fecha</th><th>Km</th><th>Recorrido</th><th>Tanqueo</th><th>Obs.</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${r.fecha}</td><td>${r.ki!=null?n1(r.ki)+' → ':''}${n1(r.kf)}</td><td>${r.km!=null?n1(r.km)+' km':'—'}</td><td>${r.fu?`<i class="fa fa-gas-pump text-warning me-1"></i>${n1(r.fu.litros)} L · ${mo(r.fu.total)}${r.fu.kl?' · '+n1(r.fu.kl)+' km/L':''}${r.fu.lleno=='No'?' (parcial)':''}`:''}</td><td>${r.obs||''}</td><td><button class="btn btn-sm text-danger" onclick="del('${r.leg?'fuel':'rec'}',${r.id})"><i class="fa fa-trash"></i></button></td></tr>`).join('')||'<tr><td class="text-secondary">Aún no hay registros.</td></tr>'}</tbody></table></div></div>`},
+tires(){const g=e=>wc(wr(last(S.tires.filter(x=>(x.eje||'Delantera')==e))),'Llanta '+e.toLowerCase(),'t'+e[0]);return sec('tires',`<div class="row g-3">${g('Delantera')}${g('Trasera')}</div>`)},
+chain:()=>sec('chain',`<div class="row g-3">${wc(wr(last(S.chain)),'Kit de arrastre','w1')}</div>`),
+brakes(){const g=e=>wc(wr(last(S.brakes.filter(x=>x.eje==e))),'Pastillas '+e.toLowerCase(),'w'+e[0]);return sec('brakes',`<div class="row g-3">${g('Delantero')}${g('Trasero')}</div>`)},
+oil(){const o=oilS(),tot=o?o.r.va+o.r.vf+o.r.vm:0;return sec('oil',o?`<div class="card p-3"><div class="d-flex gap-3 align-items-center">${gauge(o.p)}<div><div class="fs-5 fw-bold">${nf(o.k)} km faltantes</div><div class="small text-secondary">${o.days!=null?'Cambio aprox. '+fd(o.days)+' ('+nf(o.days)+' días) · ':''}último: ${o.r.tipo}, ${mo(tot)} · cada ${nf(o.r.int)} km</div></div></div>${bar(o.p)}</div>`:'')},
+gas(){Q.push(()=>{const g={};ex().forEach(x=>g[x.c]=(g[x.c]||0)+x.v);mk('cg',{type:'doughnut',data:{labels:Object.keys(g),datasets:[{data:Object.values(g),borderWidth:0}]},options:{plugins:{legend:{position:'right'}}}})});
+return sec('gas',`<div class="card p-3"><h6>Gastos por categoría (total ${mo(P('').G)})</h6><p class="small text-secondary mb-1">Combustible, aceite, llantas, pastillas y kit de arrastre registrados en sus módulos se suman automáticamente. Aquí registra el resto de gastos.</p><div class="chart"><canvas id="cg"></canvas></div></div>`)},
+inc:()=>sec('inc'),
+rent(){const x=[['Mes actual',P(td().slice(0,7))],['Año actual',P(td().slice(0,4))],['Histórico',P('')]],h=x[2][1];Q.push(()=>monthChart('cmr'));
+return `<div class="row g-3 mb-3">${x.map(([n,p])=>`<div class="col-md-4"><div class="card p-3 h-100"><h6>${n}</h6><div class="small">Ingresos ${mo(p.I)}<br>Gastos ${mo(p.G)}</div><div class="fs-4 fw-bold text-${p.U<0?'danger':'success'}">${p.U<0?'Pérdida':'Ganancia'}: ${mo(Math.abs(p.U))}</div></div></div>`).join('')}</div>
+<div class="row g-3"><div class="col-lg-6"><div class="card p-3 h-100"><h6>Costo real por kilómetro (histórico)</h6><div class="fs-3 fw-bold">${h.km?mo(h.cpk)+'/km':'—'}</div>${h.km?Object.entries(h.g).map(([k,v])=>`<div class="d-flex justify-content-between small border-top py-1"><span>${k}</span><span>${mo(v/h.km)}/km</span></div>`).join(''):'<p class="small text-secondary">Registra recorridos para calcularlo.</p>'}</div></div><div class="col-lg-6"><div class="card p-3"><h6>Rentabilidad mensual</h6><div class="chart"><canvas id="cmr"></canvas></div></div></div></div>`},
+ana(){const l=klW(99999,-1),ls=last(fx().filter(r=>r.kl)),h=health(),H=avgKL(),vd=(x,r)=>{if(!x||!r)return'—';const d=(x-r)/r*100;return(d>2?'✅ Mejoró':d<-2?'❌ Disminuyó':'⚠️ Estable')+` (${d>0?'+':''}${n1(d)}%)`},a0=klW(7),b0=klW(14,7),ks=fx().filter(r=>r.kl),wf2=a0&&b0,a=wf2?a0:ks.length>1?ks[ks.length-1].kl:null,b=wf2?b0:ks.length>1?ks[ks.length-2].kl:null,ref=wf2?'la semana anterior':'la tanqueada anterior';
+let msg='Aún no hay datos suficientes para comparar con la semana anterior.';if(a&&b){const d=(a-b)/b*100;msg=Math.abs(d)<=2?`El consumo se mantiene estable (${n1(d)}%) respecto a ${ref}.`:`El consumo ${d>0?'mejoró':'empeoró'} un ${n1(Math.abs(d))}% respecto a ${ref}.`}
+return `<div class="row g-3"><div class="col-lg-5"><div class="card p-3 h-100"><h6>Índice de salud</h6><div class="d-flex gap-3 align-items-center">${gauge(h,hl(h)[2])}<div class="fs-4 fw-bold">${hl(h)[0]} ${hl(h)[1]}</div></div></div></div>
+<div class="col-lg-7"><div class="card p-3 h-100"><h6>Rendimiento de combustible</h6><p class="mb-2">${msg}</p><table class="table table-sm mb-0"><tr><th></th><th>km/L</th><th>Frente a</th><th>Estado</th></tr>${[['Última tanqueada',ls&&ls.kl,H,'histórico'],['Últimos 7 días',a0,H,'histórico'],['Últimas 4 semanas',klW(28),H,'histórico'],['Histórico total',l,S.moto.rend,'esperado']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]?n1(r[1]):'—'}</td><td>${r[3]}</td><td>${vd(r[1],r[2])}</td></tr>`).join('')}</table></div></div></div>
+<div class="card p-3 mt-3"><h6>Predicciones</h6><div class="table-responsive"><table class="table table-sm mb-0"><tr><th>Evento</th><th>Fecha estimada</th><th>Kilometraje</th><th>Costo estimado</th></tr>${pred().map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div></div>`},
+inf(){Q.push(rep);return `<div class="card p-3"><div class="row g-2 align-items-end"><div class="col-6 col-md-3"><label class="small">Tipo</label><select id="rt" class="form-select form-select-sm" onchange="rtc()"><option value="w">Semanal</option><option value="m">Mensual</option><option value="y">Anual</option></select></div><div class="col-6 col-md-3"><label class="small">Periodo</label><input id="rp" type="week" class="form-control form-control-sm" value="${curWeek()}" onchange="rep()"></div><div class="col-12 col-md-6 d-flex gap-2 flex-wrap"><button class="btn btn-sm btn-outline-secondary" onclick="xl()"><i class="fa fa-file-excel me-1"></i>Excel</button><button class="btn btn-sm btn-outline-secondary" onclick="pdf()"><i class="fa fa-file-pdf me-1"></i>PDF</button><button class="btn btn-sm btn-outline-secondary" onclick="csv()"><i class="fa fa-file-csv me-1"></i>CSV</button></div></div></div><div id="rep" class="card p-3 mt-3"></div>`},
+bk(){const b=S.cfg.bk,dd=b?Math.floor((Date.now()-b)/864e5):null;return `${gdrv()}<div class="card p-3"><h6>Copia de seguridad</h6><p class="small text-secondary">Última copia: <b>${b?new Date(b).toLocaleString('es-CO')+' (hace '+dd+' días)':'nunca'}</b>. Guarda una copia cada semana para no perder tu histórico.</p><div class="d-flex gap-2 flex-wrap"><button class="btn btn-primary" onclick="bkExp()"><i class="fa fa-cloud-arrow-up me-1"></i>Guardar copia</button><button class="btn btn-outline-secondary" onclick="$('bkf').click()"><i class="fa fa-upload me-1"></i>Restaurar copia</button><button class="btn btn-outline-secondary" onclick="bkCopy()"><i class="fa fa-copy me-1"></i>Copiar respaldo</button><input type="file" id="bkf" accept=".json,application/json" hidden onchange="bkImp(this)"></div><div id="bkmsg" class="small mt-2 text-info"></div><textarea id="bkt" class="form-control form-control-sm mt-2" rows="2" placeholder="Para restaurar desde texto: pega aquí el respaldo copiado"></textarea><button class="btn btn-sm btn-outline-secondary mt-2" onclick="bkLoad($('bkt').value)">Restaurar desde texto</button></div><div class="card p-3 mt-3 small"><b>Cómo guardarla en tu Drive desde el celular</b><ol class="mb-0 mt-1"><li>Toca <b>Guardar copia</b>.</li><li>En el menú de compartir elige <b>Drive</b> y la cuenta de tu correo.</li><li>Confirma la carpeta y toca <b>Guardar</b>.</li></ol><p class="mt-2 mb-0 text-secondary">Para restaurar (o pasar todo a otro celular): descarga el archivo desde Drive, abre esta app, toca <b>Restaurar copia</b> y elígelo. Si tu navegador no abre el menú de compartir, la copia se descarga como archivo y la subes a Drive manualmente.</p></div>`},
+al:()=>al().map(x=>`<div class="alert alert-${x[0]}"><i class="fa fa-bell me-2"></i>${x[1]}</div>`).join('')||'<div class="alert alert-success">Todo en orden: no hay alertas activas.</div>'
+};
+function saveMoto(){['marca','modelo','anio','cc','placa','km','cap','res','rend','comb','soat','tecno','N'].forEach(n=>{let v=$('m_'+n).value;if(['anio','cc','km','cap','res','rend','N'].includes(n))v=parseFloat(v)||0;n=='N'?S.cfg.N=v||8:S.moto[n]=v});sv();go('moto');alert('Datos guardados')}
+function lv(){const e=$('r_cv');if(!e)return;const pg=parseFloat($('r_pg').value),va=parseFloat($('r_va').value);let ga=parseFloat($('r_ga').value);if(isNaN(ga)&&pg&&va)ga=va/pg;e.innerHTML=ga?`≈ <b>${ga.toFixed(3)} galones</b> · ${(ga*3.785).toFixed(2)} L`:''}
+function addRec(){const g=i=>$(i).value,f=g('r_fecha'),kf=parseFloat(g('r_kf')),tk=$('r_tk').checked,l0=S.moto.km;
+if(!f)return alert('Falta la fecha');if(isNaN(kf))return alert('Falta el km actual');
+if(kf<l0||(kf==l0&&!tk&&l0>0))return alert('El km debe ser mayor al último registrado ('+n1(l0)+')');
+const id=Date.now();let fu=null;
+if(tk){const pg=parseFloat(g('r_pg')),va=parseFloat(g('r_va'));let ga=parseFloat(g('r_ga'));if(isNaN(pg)||isNaN(va))return alert('Indica el precio por galón y el valor pagado');if(isNaN(ga))ga=va/pg;fu={id:id+1,recId:id,fecha:f,km:kf,litros:ga*3.785,pGal:pg,total:va,lleno:g('r_ll')};S.cfg.pGal=pg}
+const d=Math.round((kf-l0)*10)/10;if(l0>0&&d>0)S.rec.push({id,fecha:f,ki:l0,kf,km:d,obs:g('r_obs')});
+if(fu)S.fuel.push(fu);S.moto.km=kf;sv();go('rec')}
+function setMan(){const r=+$('ra').value;S.cfg.man={L:r/S.cfg.N*S.moto.cap,km:S.moto.km,t:Date.now()};sv();go('rec')}
+function calcT(){const f=fs(),c=S.moto.cap,p=+$('cp').value||0,o=+$('co').value,pl=p/3.785,fa=c-f.L,tg=Math.max(0,c*o/100-f.L);if(S.cfg.pGal!=p||S.cfg.obj!=o){S.cfg.pGal=p;S.cfg.obj=o;sv()}$('cr2').innerHTML=`Precio por litro: <b>${mo(pl)}</b><br>Para llenar: <b>${n1(fa)} L</b> → <b>${mo(fa*pl)}</b><br>Para llegar al ${o}%: <b>${n1(tg)} L</b> → <b>${mo(tg*pl)}</b>`}
+function rep(){const t=$('rt').value,mp=$('rp').value||(t=='w'?curWeek():td().slice(0,7)),p=t=='w'?wkRange(mp):t=='m'?mp:mp.slice(0,4),x=P(p),h=health(),o=oilS(),nm=t=='w'?'la semana del '+p.split('|')[0]+' al '+p.split('|')[1]:t=='m'?new Date(mp+'-15').toLocaleDateString('es-CO',{month:'long'}):'el año '+p,kl=x.kl||avgKL(),g=x.g,mant=(g['Mantenimiento']||0)+(g['Repuestos']||0);
+const txt=`Durante ${nm} se recorrieron ${nf(x.km)} km. El consumo promedio fue de ${n1(kl)} km/l. El costo operativo fue de ${mo(x.cpk)} por km. Los gastos fueron de ${mo(x.G)} y los ingresos de ${mo(x.I)}. La utilidad neta fue de ${mo(x.U)}. La salud general de la motocicleta es del ${h}%.${o?` Se recomienda programar cambio de aceite dentro de ${nf(o.k)} km.`:''}`;
+const hist=[];S.oil.forEach(r=>hist.push([r.fecha,`Aceite ${r.tipo} (${mo(r.va+r.vf+r.vm)})`]));[['tires','Llantas'],['brakes','Pastillas'],['chain','Kit de arrastre']].forEach(([k,n])=>S[k].forEach(r=>hist.push([r.fecha,`${n} ${r.marca} (${mo(r.valor)})`])));
+const hp=hist.filter(r=>inP(r[0],p)).sort(),recs=al().map(a=>a[1]);if(o&&o.k>500)recs.push(`Programar cambio de aceite dentro de ${nf(o.k)} km.`);
+RL=[txt,`Litros consumidos: ${n1(x.L)}`,`Gasto en combustible: ${mo(g['Combustible']||0)}`,`Gasto en mantenimiento: ${mo(mant)}`,`Gastos totales: ${mo(x.G)}`,`Ingresos totales: ${mo(x.I)}`,`Ganancia o pérdida: ${mo(x.U)}`,'Historial de mantenimientos:',...(hp.length?hp.map(r=>`- ${r[0]}: ${r[1]}`):['- Sin mantenimientos en el periodo']),'Recomendaciones:',...(recs.length?recs.map(r=>'- '+r):['- Sin recomendaciones: todo en orden'])];
+$('rep').innerHTML=`<h6>Informe ejecutivo</h6><p>${txt}</p><div class="row g-2 mb-2">${kp('fa-droplet','Litros consumidos',n1(x.L)+' L')}${kp('fa-gas-pump','Combustible',mo(g['Combustible']||0))}${kp('fa-wrench','Mantenimiento',mo(mant))}${kp('fa-scale-balanced','Utilidad',mo(x.U))}</div><b>Historial de mantenimientos</b><ul>${hp.map(r=>`<li>${r[0]}: ${r[1]}</li>`).join('')||'<li>Sin mantenimientos en el periodo</li>'}</ul><b>Recomendaciones</b><ul>${recs.map(r=>`<li>${r}</li>`).join('')||'<li>Todo en orden</li>'}</ul>`}
+const dl=(b,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=n;a.click()};
+function csv(){let s='\ufeff';['rec','fuel','tires','brakes','chain','oil','gas','inc'].forEach(k=>{if(!S[k].length)return;const h=Object.keys(S[k][0]);s+=`## ${M[k].t}\n${h.join(',')}\n`+S[k].map(r=>h.map(c=>`"${String(r[c]??'').replace(/"/g,'""')}"`).join(',')).join('\n')+'\n\n'});dl(new Blob([s],{type:'text/csv'}),'moto.csv')}
+function xl(){const w=XLSX.utils.book_new(),a=P('');XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet([{Moto:S.moto.marca+' '+S.moto.modelo,Km_actual:S.moto.km,Km_recorridos:a.km,Ingresos:a.I,Gastos:a.G,Utilidad:a.U,Costo_km:Math.round(a.cpk),Salud:health()}]),'Resumen');['rec','fuel','tires','brakes','chain','oil','gas','inc'].forEach(k=>S[k].length&&XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(S[k]),M[k].t.slice(0,30)));XLSX.writeFile(w,'moto.xlsx')}
+function pdf(){rep();const d=new jspdf.jsPDF();let y=15;d.setFontSize(14);d.text(`Informe ${S.moto.marca} ${S.moto.modelo}`,10,y);d.setFontSize(10);RL.forEach(l=>d.splitTextToSize(l,185).forEach(s=>{y+=6;if(y>280){d.addPage();y=15}d.text(s,10,y)}));d.save('informe.pdf')}
+
+const msg=t=>{const e=$('bkmsg');if(e)e.textContent=t};
+function ok(t){S.cfg.bk=Date.now();sv();go(cur);msg(t)}
+async function bkExp(){const j=JSON.stringify(S),n='apache_respaldo.json';msg('Preparando copia…');
+try{const f=new File([j],n,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Respaldo Apache RTR 200'});return ok('Copia compartida. Verifica que quedó en tu Drive.')}}catch(e){if(e.name=='AbortError')return msg('Cancelado.')}
+try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j],{type:'application/json'}));a.download=n;document.body.appendChild(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(a.href)},5000);ok('Se descargó '+n+' (revisa la carpeta Descargas) y súbelo a tu Drive. Si no aparece, usa "Copiar respaldo".')}catch(e){msg('No se pudo descargar. Usa "Copiar respaldo".')}}
+async function bkCopy(){const j=JSON.stringify(S);try{await navigator.clipboard.writeText(j)}catch(e){const t=$('bkt');t.value=j;t.select();document.execCommand('copy')}ok('Respaldo copiado. Pégalo en una nota, en Drive (documento) o en un correo a ti mismo.')}
+function bkLoad(txt){try{const d=JSON.parse(txt);if(!d.moto||!d.cfg)throw 0;if(!confirm('Esto reemplazará los datos actuales. ¿Continuar?'))return;S=Object.assign({},D,d);S.moto=Object.assign({},D.moto,S.moto);S.cfg=Object.assign({},D.cfg,S.cfg);S.cfg.bk=Date.now();sv();document.documentElement.dataset.bsTheme=S.theme;go(cur);msg('Datos restaurados.');return true}catch(e){alert('El contenido no es un respaldo válido')}}
+function bkImp(i){const f=i.files[0];if(!f)return;const r=new FileReader();r.onload=()=>bkLoad(r.result);r.readAsText(f)}
+/* ---------- Semanal ---------- */
+const inP=(d,p)=>p.includes('|')?d>=p.split('|')[0]&&d<=p.split('|')[1]:d.startsWith(p);
+function curWeek(){const d=new Date(),t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())),n=(t.getUTCDay()+6)%7;t.setUTCDate(t.getUTCDate()-n+3);const y=t.getUTCFullYear(),f=new Date(Date.UTC(y,0,4));return y+'-W'+String(1+Math.round(((t-f)/864e5-3+((f.getUTCDay()+6)%7))/7)).padStart(2,'0')}
+function wkRange(v){const [y,w]=v.split('-W'),d=new Date(Date.UTC(+y,0,4)),n=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-n+(w-1)*7);const a=d.toISOString().slice(0,10);d.setUTCDate(d.getUTCDate()+6);return a+'|'+d.toISOString().slice(0,10)}
+function rtc(){const t=$('rt').value,e=$('rp');e.type=t=='w'?'week':'month';e.value=t=='w'?curWeek():td().slice(0,7);rep()}
+const wsum=n=>{const v=S.fuel.filter(r=>r.fecha>=ago(n-1));return{L:v.reduce((a,r)=>a+r.litros,0),$:v.reduce((a,r)=>a+r.total,0),n:v.length}};
+function frq(){const d=S.fuel.map(r=>r.fecha).sort();if(d.length<2)return '—';return 'cada '+n1((new Date(d[d.length-1])-new Date(d[0]))/864e5/(d.length-1))+' días'}
+function wch(){const by={};S.fuel.forEach(r=>{const k=wk(r.fecha);by[k]=by[k]||{L:0,m:0};by[k].L+=r.litros;by[k].m+=r.total});const w=Object.keys(by).sort().slice(-8);
+mk('cw',{type:'bar',data:{labels:w,datasets:[{label:'Litros',data:w.map(k=>by[k].L),backgroundColor:'#ff8a00',yAxisID:'y'},{type:'line',label:'Gasto ($)',data:w.map(k=>by[k].m),borderColor:'#38bdf8',yAxisID:'y1'}]},options:{scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}})}
+/* ---------- PWA + Google Drive ---------- */
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+let ip=null,tok=null,tx=0,tm=0,SD='';
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;$('binst').classList.remove('d-none')});
+addEventListener('appinstalled',()=>$('binst').classList.add('d-none'));
+function instApp(){if(ip){ip.prompt();ip=null}$('binst').classList.add('d-none')}
+const GK='tvs_gcid',FN='apache_respaldo.json',SC='https://www.googleapis.com/auth/drive.file',ok0=()=>tok&&Date.now()<tx,auto=()=>localStorage.getItem('tvs_auto')=='1';
+const SM={local:['secondary','Guardado local'],sync:['success','Sincronizado con Drive'],pend:['warning','Pendiente de sincronizar'],err:['danger','Error de sincronización']};
+function stat(s,d){SD=d||SD;const e=$('sst');if(!e)return;e.className='badge text-bg-'+SM[s][0]+' py-2';e.textContent=SM[s][1];e.title=SD}
+function dirty(){localStorage.setItem('tvs_dirty','1');if(ok0()){stat('pend');if(auto()){clearTimeout(tm);tm=setTimeout(push,2500)}}else stat(localStorage.getItem('tvs_conn')?'pend':'local',localStorage.getItem('tvs_conn')?'Sesión de Google vencida: toca "Conectar" para sincronizar.':'')}
+function gconn(cb){const id=localStorage.getItem(GK);if(location.protocol=='file:')return alert('Google no permite iniciar sesión desde file://. Abre la app desde https:// (GitHub Pages, Netlify, Vercel) o http://localhost.');if(!id)return alert('Primero guarda tu Client ID de Google.');if(!window.google||!google.accounts)return alert('No se pudo cargar Google Identity Services. Revisa tu conexión a internet.');
+google.accounts.oauth2.initTokenClient({client_id:id,scope:SC,callback:r=>{if(r.error)return stat('err','Acceso rechazado: '+r.error);tok=r.access_token;tx=Date.now()+(r.expires_in-60)*1000;localStorage.setItem('tvs_conn','1');const d=localStorage.getItem('tvs_dirty');stat(d?'pend':'local','Conectado a Google');cb?cb():d&&auto()&&push();cur=='bk'&&go('bk')}}).requestAccessToken()}
+function gdisc(){tok&&google.accounts.oauth2.revoke(tok);tok=null;localStorage.removeItem('tvs_conn');stat('local','Desconectado de Google');cur=='bk'&&go('bk')}
+async function gf(u,o={}){o.headers=Object.assign({Authorization:'Bearer '+tok},o.headers);const r=await fetch(u,o);if(!r.ok)throw new Error('HTTP '+r.status);return r}
+async function findF(){const q=encodeURIComponent(`name='${FN}' and trashed=false`);return((await(await gf(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime%20desc`)).json()).files||[])[0]||null}
+async function push(){if(!ok0())return gconn(push);
+try{stat('pend','Sincronizando…');const f=await findF(),b=JSON.stringify(S),ls=+localStorage.getItem('tvs_ls')||0;
+if(f&&Date.parse(f.modifiedTime)>ls+3000&&!confirm('El respaldo en Drive es más reciente (¿otro dispositivo?). ¿Sobrescribirlo con estos datos?'))return stat('pend','Sin sincronizar. Usa "Restaurar desde Drive" para traer lo que hay en Drive.');
+let r;if(f)r=await gf(`https://www.googleapis.com/upload/drive/v3/files/${f.id}?uploadType=media&fields=modifiedTime`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:b});
+else{const x='b'+Date.now();r=await gf('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=modifiedTime',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+x},body:`--${x}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name:FN,mimeType:'application/json'})}\r\n--${x}\r\nContent-Type: application/json\r\n\r\n${b}\r\n--${x}--`})}
+localStorage.setItem('tvs_ls',Date.parse((await r.json()).modifiedTime));localStorage.removeItem('tvs_dirty');stat('sync','Última sincronización: '+new Date().toLocaleString('es-CO'));cur=='bk'&&go('bk')}catch(e){stat('err',e.message+(String(e.message).includes('401')?' (sesión vencida, reconecta)':''));cur=='bk'&&go('bk')}}
+async function pull(){if(!ok0())return gconn(pull);try{const f=await findF();if(!f)return alert('Aún no hay respaldo en tu Drive. Primero usa "Sincronizar ahora".');const d=await(await gf(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).json();clearTimeout(tm);if(bkLoad(JSON.stringify(d))){clearTimeout(tm);localStorage.setItem('tvs_ls',Date.parse(f.modifiedTime));localStorage.removeItem('tvs_dirty');stat('sync','Restaurado desde Drive: '+new Date().toLocaleString('es-CO'));go('bk')}}catch(e){stat('err',e.message)}}
+addEventListener('visibilitychange',()=>{if(document.visibilityState=='hidden'&&auto()&&localStorage.getItem('tvs_dirty')&&ok0())push()});
+addEventListener('online',()=>{auto()&&localStorage.getItem('tvs_dirty')&&ok0()&&push()});
+const gdrv=()=>{const id=localStorage.getItem(GK)||'',on=ok0();return `<div class="card p-3 mb-3"><div class="d-flex justify-content-between"><h6>Sincronización con Google Drive</h6><span class="badge text-bg-${on?'success':'secondary'}">${on?'Conectado':'Desconectado'}</span></div><p class="small text-secondary mb-2">${SD||'Sin sincronizar aún. Tus datos siempre se guardan primero en este dispositivo.'}</p><label class="small">Client ID de Google (OAuth, tipo "Aplicación web")</label><div class="input-group input-group-sm mb-2"><input id="gid" class="form-control" value="${id}" placeholder="xxxxxxxx.apps.googleusercontent.com"><button class="btn btn-outline-secondary" onclick="localStorage.setItem(GK,$('gid').value.trim());go('bk')">Guardar</button></div><div class="d-flex flex-wrap gap-2"><button class="btn btn-primary btn-sm" onclick="gconn()"><i class="fa-brands fa-google me-1"></i>Conectar</button><button class="btn btn-outline-secondary btn-sm" onclick="push()">Sincronizar ahora</button><button class="btn btn-outline-secondary btn-sm" onclick="pull()">Restaurar desde Drive</button><button class="btn btn-outline-danger btn-sm" onclick="gdisc()">Desconectar</button></div><div class="form-check form-switch mt-2"><input class="form-check-input" type="checkbox" id="aut" ${auto()?'checked':''} onchange="localStorage.setItem('tvs_auto',this.checked?1:0)"><label class="form-check-label small" for="aut">Respaldo automático al guardar cambios y al cerrar</label></div>
+<details class="mt-3 small"><summary><b>Cómo configurar el Client ID de Google</b></summary><ol class="mt-2">
+<li>Entra a <b>console.cloud.google.com</b> y crea un proyecto.</li><li><b>APIs y servicios → Biblioteca</b>: activa <b>Google Drive API</b>.</li>
+<li><b>Pantalla de consentimiento de OAuth</b>: tipo <b>Externo</b>, pon nombre y tu correo, agrega el alcance <code>.../auth/drive.file</code> y, mientras esté en "Prueba", agrégate como <b>usuario de prueba</b>.</li>
+<li><b>Credenciales → Crear credenciales → ID de cliente de OAuth → Aplicación web</b>.</li>
+<li>En <b>Orígenes autorizados de JavaScript</b> pon solo el origen, sin ruta ni "/" final: <code>https://TU-USUARIO.github.io</code> y, para pruebas, <code>http://localhost:8080</code>. No necesitas URI de redireccionamiento.</li>
+<li>Copia el Client ID, pégalo arriba, toca <b>Guardar</b> y luego <b>Conectar</b>.</li></ol>
+<p><b>Limitaciones:</b> desde <code>file://</code> Google rechaza el inicio de sesión (el origen es "null") y tampoco funcionan la instalación PWA ni el modo sin conexión. Usa <b>HTTPS</b> (GitHub Pages, Netlify, Vercel) o <code>http://localhost</code> (por ejemplo <code>python -m http.server 8080</code>). El Client ID no es secreto. Sin servidor no hay renovación automática: la sesión dura cerca de 1 hora y luego debes tocar <b>Conectar</b>; mientras tanto todo se guarda local y queda "pendiente". Con el alcance <code>drive.file</code> la app solo ve el archivo que ella misma crea (<code>apache_respaldo.json</code> en Mi unidad); los respaldos subidos a mano son archivos distintos: restáuralos con "Restaurar copia" antes de sincronizar.</p></details></div>`};
+/* ---------- Navegación ---------- */
+const NAV=[['dash','Dashboard','fa-gauge-high'],['moto','Motocicleta','fa-motorcycle'],['rec','Recorridos y combustible','fa-gas-pump'],['tires','Llantas','fa-circle-notch'],['brakes','Pastillas','fa-compact-disc'],['chain','Kit de arrastre','fa-link'],['oil','Aceite','fa-oil-can'],['gas','Gastos','fa-receipt'],['inc','Ingresos','fa-hand-holding-dollar'],['rent','Rentabilidad','fa-chart-line'],['ana','Rendimiento y salud','fa-heart-pulse'],['inf','Informe y exportar','fa-file-lines'],['bk','Copia de seguridad','fa-cloud-arrow-up'],['al','Alertas','fa-bell']];
+$('nav').innerHTML=NAV.map(n=>`<a href="#" data-s="${n[0]}" onclick="go('${n[0]}');return false"><i class="fa ${n[2]}"></i>${n[1]}</a>`).join('');
+function go(s){cur=s;Q.length=0;Chart.defaults.color=S.theme=='dark'?'#cbd5e1':'#475569';$('ttl').textContent=NAV.find(n=>n[0]==s)[1]+' · '+S.moto.marca+' '+S.moto.modelo;$('view').innerHTML=R[s]();document.querySelectorAll('#side a').forEach(a=>a.classList.toggle('active',a.dataset.s==s));side.classList.remove('open');Q.forEach(f=>f())}
+function tg(){S.theme=S.theme=='dark'?'light':'dark';document.documentElement.dataset.bsTheme=S.theme;document.querySelector('meta[name=theme-color]').content=S.theme=='dark'?'#0c0e12':'#ff8a00';sv();go(cur)}
+document.documentElement.dataset.bsTheme=S.theme;document.querySelector('meta[name=theme-color]').content=S.theme=='dark'?'#0c0e12':'#ff8a00';stat(localStorage.getItem('tvs_dirty')&&localStorage.getItem('tvs_conn')?'pend':'local');go('dash');
+</script>
+</body>
+</html>

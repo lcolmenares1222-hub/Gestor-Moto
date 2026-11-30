@@ -1,0 +1,17 @@
+{
+  "name": "Apache RTR 200 4V · Gestión de motocicleta",
+  "short_name": "Apache RTR",
+  "description": "Control de recorridos, combustible, mantenimiento y gastos de tu moto.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c0e12",
+  "theme_color": "#ff8a00",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
